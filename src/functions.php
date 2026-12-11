@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Componenta\Config;
 
 use Componenta\Config\Exception\ConfigException;
+use Componenta\Stdlib\DefaultValue;
 use Psr\Container\ContainerInterface;
 
 function path(string $path): ConfigPath

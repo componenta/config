@@ -11,6 +11,7 @@ use Componenta\Config\Exception\InvalidConfigArgumentException;
 use Componenta\Config\Exception\InvalidConfigValueException;
 use Componenta\Config\Internal\ArraySnapshot;
 use Componenta\Config\Internal\TypeConverter;
+use Componenta\Stdlib\DefaultValue;
 use Fiber;
 use ReflectionReference;
 use stdClass;

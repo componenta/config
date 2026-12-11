@@ -10,6 +10,7 @@ use Componenta\Config\Exception\InvalidConfigArgumentException;
 use Componenta\Config\Exception\InvalidConfigValueException;
 use Componenta\Config\Internal\ArraySnapshot;
 use Componenta\Config\Internal\TypeConverter;
+use Componenta\Stdlib\DefaultValue;
 
 /**
  * Immutable snapshot of environment values.

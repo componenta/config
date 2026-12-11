@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Componenta\Config;
 
+use Componenta\Stdlib\DefaultValue;
+
 final readonly class ConfigEntry
 {
     public function __construct(

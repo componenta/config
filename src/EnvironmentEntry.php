@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Componenta\Config;
 
 use Componenta\Config\Exception\InvalidConfigArgumentException;
+use Componenta\Stdlib\DefaultValue;
 
 /** Runtime-bound reference to a value in Config::$environment. */
 final readonly class EnvironmentEntry
