@@ -13,8 +13,8 @@ function path(string $path): ConfigPath
     return new ConfigPath($path);
 }
 
-/** @param class-string|null $type */
-function entry(string $id, ?string $type = null): ContainerEntry
+/** @param class-string|DefaultValue|null $type */
+function entry(string $id, string|DefaultValue|null $type = null): ContainerEntry
 {
     return new ContainerEntry($id, $type);
 }

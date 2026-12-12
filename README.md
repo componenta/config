@@ -286,9 +286,26 @@ identity; `ContainerValue` never discovers, rebuilds, or clones Config. Its
 optional fallbacks support `ContainerEntry`, `ConfigEntry`, `EnvironmentEntry`,
 and `LazyValue`.
 
-For an existing entry, `find()` checks the type passed via `type:` or takes
-the type from a `ContainerEntry` fallback. For a missing entry, `find()`
-returns or resolves the fallback according to its own contract.
+With no type or with `type: null`, `get()` checks a service against its ID
+when the ID names a class, interface or enum. A mismatch throws
+`InvalidContainerValueException`. A matching object needs no autoload.
+Other IDs keep their original values, including `null`. Looking up a bare
+name such as `clock` can invoke an autoloader.
+
+```php
+use Componenta\Stdlib\DefaultValue;
+
+$clock = $container->get(ClockInterface::class);
+$reader = $container->get('reader', ReaderInterface::class);
+$raw = $container->get('clock', DefaultValue::None);
+$optional = $container->find(ClockInterface::class);
+```
+
+For a present service, `find()` uses the explicit type first, then the
+type of a `ContainerEntry` fallback, then the ID. Pass `DefaultValue::None`
+as the **type** to skip validation and autoloading for a known opaque ID.
+The same option works with `entry()`. For a missing service, `find()`
+returns or resolves its fallback under that fallback's own contract.
 
 ## Errors
 

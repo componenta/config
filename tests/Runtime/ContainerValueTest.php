@@ -15,9 +15,12 @@ use Componenta\Config\Exception\InvalidConfigArgumentException;
 use Componenta\Config\Exception\InvalidContainerValueException;
 use Componenta\Config\LazyValue;
 use Componenta\Config\Tests\Support\ContainerValueTestContainer;
+use Componenta\Stdlib\DefaultValue;
 use DateTimeImmutable;
 use DateTimeInterface;
 use stdClass;
+
+use function Componenta\Config\entry;
 
 /** @param array<string, mixed> $entries */
 function containerValue(array $entries = [], ?Config $config = null): ContainerValue
@@ -27,6 +30,90 @@ function containerValue(array $entries = [], ?Config $config = null): ContainerV
         $config ?? new Config([], new Environment([])),
     );
 }
+
+it('infers the expected service type from a class, interface or enum ID', function (): void {
+    $clock = new DateTimeImmutable();
+    $container = containerValue([
+        DateTimeImmutable::class => $clock,
+        DateTimeInterface::class => $clock,
+        DefaultValue::class => DefaultValue::None,
+    ]);
+
+    expect($container->get(DateTimeImmutable::class))->toBe($clock)
+        ->and($container->get(DateTimeInterface::class, null))->toBe($clock)
+        ->and($container->find(DefaultValue::class))->toBe(DefaultValue::None);
+});
+
+it('rejects a mismatched class ID even with a fallback or a null service', function (): void {
+    $container = containerValue([
+        DateTimeImmutable::class => new stdClass(),
+        DateTimeInterface::class => null,
+    ]);
+
+    expect(fn() => $container->get(DateTimeImmutable::class))
+        ->toThrow(InvalidContainerValueException::class, 'Container entry "DateTimeImmutable" must be an instance of DateTimeImmutable, stdClass given.')
+        ->and(fn() => $container->find(DateTimeInterface::class, new DateTimeImmutable()))
+        ->toThrow(InvalidContainerValueException::class, 'Container entry "DateTimeInterface" must be an instance of DateTimeInterface, null given.')
+        ->and(fn() => entry(DateTimeInterface::class)->resolve($container))
+        ->toThrow(InvalidContainerValueException::class);
+});
+
+it('gives explicit types and the opt-out precedence over the service ID', function (): void {
+    $service = new stdClass();
+    $container = containerValue([DateTimeInterface::class => $service]);
+
+    expect($container->get(DateTimeInterface::class, stdClass::class))->toBe($service)
+        ->and($container->get(DateTimeInterface::class, DefaultValue::None))->toBe($service)
+        ->and($container->find(DateTimeInterface::class, entry('fallback', stdClass::class)))->toBe($service)
+        ->and($container->find(DateTimeInterface::class, entry('fallback', DateTimeInterface::class), DefaultValue::None))->toBe($service)
+        ->and(entry(DateTimeInterface::class, DefaultValue::None)->resolve($container))->toBe($service)
+        ->and(containerValue()->find(DateTimeInterface::class, $service))->toBe($service)
+        ->and(containerValue()->find(DateTimeInterface::class))->toBeNull();
+});
+
+it('checks an unloaded interface on mismatch and skips autoload for ordinary dotted IDs', function (): void {
+    $id = __NAMESPACE__ . '\\AutoloadedClock';
+    $container = containerValue([$id => new stdClass(), 'app.clock' => 42]);
+    $requests = [];
+    $loader = static function (string $name) use ($id, &$requests): void {
+        if ($name === $id || $name === 'app.clock') {
+            $requests[] = $name;
+        }
+
+        if ($name === $id) {
+            class_alias(\Psr\Container\ContainerInterface::class, $id);
+        }
+    };
+
+    spl_autoload_register($loader, prepend: true);
+    try {
+        expect($container->get('app.clock'))->toBe(42)
+            ->and($container->get($id, DefaultValue::None))->toBeInstanceOf(stdClass::class)
+            ->and($requests)->toBe([])
+            ->and(fn() => $container->get($id))->toThrow(InvalidContainerValueException::class, $id)
+            ->and($requests)->toBe([$id]);
+    } finally {
+        spl_autoload_unregister($loader);
+    }
+});
+
+it('accepts a service whose interface alias is registered by the autoloader', function (): void {
+    $id = __NAMESPACE__ . '\\AutoloadedContainer';
+    $service = new ContainerValueTestContainer([]);
+    $container = containerValue([$id => $service]);
+    $loader = static function (string $name) use ($id): void {
+        if ($name === $id) {
+            class_alias(\Psr\Container\ContainerInterface::class, $id);
+        }
+    };
+
+    spl_autoload_register($loader, prepend: true);
+    try {
+        expect($container->get($id))->toBe($service);
+    } finally {
+        spl_autoload_unregister($loader);
+    }
+});
 
 it('returns a container entry when it matches the requested type', function (): void {
     $service = new DateTimeImmutable();

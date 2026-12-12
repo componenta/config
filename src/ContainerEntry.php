@@ -5,15 +5,16 @@ declare(strict_types=1);
 namespace Componenta\Config;
 
 use Componenta\Config\Exception\InvalidConfigArgumentException;
+use Componenta\Stdlib\DefaultValue;
 
 final readonly class ContainerEntry
 {
-    /** @var class-string<object>|null */
-    public ?string $type;
+    /** @var class-string<object>|DefaultValue|null */
+    public string|DefaultValue|null $type;
 
     public function __construct(
         public string $id,
-        ?string $type = null,
+        string|DefaultValue|null $type = null,
     ) {
         if ($id === '') {
             throw new InvalidConfigArgumentException('Container entry id must not be empty.');
@@ -23,7 +24,7 @@ final readonly class ContainerEntry
             throw new InvalidConfigArgumentException('Container entry type must not be empty.');
         }
 
-        if ($type !== null
+        if (is_string($type)
             && !class_exists($type)
             && !interface_exists($type)
             && !enum_exists($type)
@@ -34,7 +35,7 @@ final readonly class ContainerEntry
             ));
         }
 
-        /** @var class-string<object>|null $type */
+        /** @var class-string<object>|DefaultValue|null $type */
         $this->type = $type;
     }
 
