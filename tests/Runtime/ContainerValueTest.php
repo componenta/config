@@ -15,9 +15,11 @@ use Componenta\Config\Exception\InvalidConfigArgumentException;
 use Componenta\Config\Exception\InvalidContainerValueException;
 use Componenta\Config\LazyValue;
 use Componenta\Config\Tests\Support\ContainerValueTestContainer;
+use Componenta\Config\Tests\Support\LazyReader;
 use Componenta\Stdlib\DefaultValue;
 use DateTimeImmutable;
 use DateTimeInterface;
+use ReflectionClass;
 use stdClass;
 
 use function Componenta\Config\entry;
@@ -151,6 +153,85 @@ it('distinguishes a missing optional service from an invalid registered service'
         ->toThrow(InvalidContainerValueException::class, 'null given')
         ->and(fn() => $container->findService('clock', stdClass::class))
         ->toThrow(InvalidContainerValueException::class, stdClass::class);
+});
+
+it('defers the required service lookup until first use and reuses the result', function (): void {
+    $wrapped = new ContainerValueTestContainer([ContainerEntry::class => new ContainerEntry('primary', Config::class)]);
+    $container = new ContainerValue($wrapped, new Config([], new Environment([])));
+
+    $lazy = $container->lazyService(ContainerEntry::class);
+
+    expect($wrapped->reads)->toBe(0)
+        ->and($lazy->id)->toBe('primary')
+        ->and($lazy->type)->toBe(Config::class)
+        ->and($wrapped->reads)->toBe(1);
+});
+
+it('skips missing lazy services and defers a registered service with an explicit type', function (): void {
+    $wrapped = new ContainerValueTestContainer(['reader' => new ContainerEntry('file')]);
+    $container = new ContainerValue($wrapped, new Config([], new Environment([])));
+
+    expect($container->findLazyService('missing'))->toBeNull();
+
+    $reader = $container->findLazyService('reader', ContainerEntry::class);
+
+    expect($wrapped->reads)->toBe(0)
+        ->and($reader?->id)->toBe('file')
+        ->and($wrapped->reads)->toBe(1);
+});
+
+it('unwraps an already lazy registration only when the outer proxy needs its state', function (): void {
+    $calls = 0;
+    $registered = (new ReflectionClass(ContainerEntry::class))->newLazyProxy(
+        static function () use (&$calls): ContainerEntry {
+            ++$calls;
+
+            return new ContainerEntry('registered');
+        },
+    );
+
+    $lazy = containerValue([ContainerEntry::class => $registered])->findLazyService(ContainerEntry::class);
+
+    expect($calls)->toBe(0)
+        ->and($lazy?->id)->toBe('registered')
+        ->and($calls)->toBe(1);
+});
+
+it('rejects unsupported lazy targets before reading the registered value', function (string $target): void {
+    $wrapped = new ContainerValueTestContainer([$target => new stdClass()]);
+    $container = new ContainerValue($wrapped, new Config([], new Environment([])));
+
+    expect(fn() => $container->findLazyService($target))
+        ->toThrow(InvalidConfigArgumentException::class, $target)
+        ->and($wrapped->reads)->toBe(0);
+})->with([
+    'untyped alias' => 'app.reader',
+    'interface' => DateTimeInterface::class,
+    'enum' => DefaultValue::class,
+    'internal class' => DateTimeImmutable::class,
+    'no backed properties' => stdClass::class,
+]);
+
+it('requires the actual implementation class when proxying a service registered by its parent', function (): void {
+    $reader = new class ('application') extends LazyReader {};
+    $container = containerValue([LazyReader::class => $reader]);
+    $wrong = $container->lazyService(LazyReader::class);
+
+    expect(fn() => $wrong->read())->toThrow(InvalidContainerValueException::class, LazyReader::class);
+
+    $lazy = $container->lazyService(LazyReader::class, $reader::class);
+    expect($lazy->read())->toBe('application');
+});
+
+it('defers missing entry and type errors until the service is used', function (): void {
+    $container = containerValue(['nullable' => null, 'invalid' => new stdClass()]);
+    $missing = $container->lazyService('missing', LazyReader::class);
+    $nullable = $container->findLazyService('nullable', LazyReader::class);
+    $invalid = $container->lazyService('invalid', LazyReader::class);
+
+    expect(fn() => $missing->read())->toThrow(\RuntimeException::class, 'Missing test entry missing.')
+        ->and(fn() => $nullable?->read())->toThrow(InvalidContainerValueException::class, 'null given')
+        ->and(fn() => $invalid->read())->toThrow(InvalidContainerValueException::class, 'stdClass given');
 });
 
 it('treats DefaultValue::None as no fallback and preserves stored values', function (): void {

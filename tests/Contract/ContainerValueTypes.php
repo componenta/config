@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Componenta\Config\Tests\Contract;
 
+use Componenta\Config\ContainerEntry;
 use Componenta\Config\ContainerValue;
 use DateTimeImmutable;
 use DateTimeInterface;
@@ -24,4 +25,10 @@ function verifyContainerTypes(ContainerValue $container, string $key): void
     assertType('DateTimeInterface|null', $container->findService(DateTimeInterface::class));
     assertType('object|null', $container->findService($key));
     assertType('DateTimeInterface|null', $container->findService($key, DateTimeInterface::class));
+    assertType('Componenta\Config\ContainerEntry', $container->lazyService(ContainerEntry::class));
+    assertType('Componenta\Config\ContainerEntry', $container->lazyService($key, ContainerEntry::class));
+    assertType('object', $container->lazyService($key));
+    assertType('Componenta\Config\ContainerEntry|null', $container->findLazyService(ContainerEntry::class));
+    assertType('Componenta\Config\ContainerEntry|null', $container->findLazyService($key, ContainerEntry::class));
+    assertType('object|null', $container->findLazyService($key));
 }

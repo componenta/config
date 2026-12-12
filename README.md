@@ -305,6 +305,25 @@ returns or resolves the fallback when the ID is missing. Its default
 `DefaultValue::None` means there is no fallback, so the result is `null`.
 A typed `ContainerEntry` fallback keeps its type check for an existing value.
 
+Use `lazyService($id, $type = null)` to defer an object lookup.
+`findLazyService()` checks `has()` first and returns `null` immediately for
+a missing ID. Both methods return a native PHP proxy for a registered service.
+
+```php
+$reader = $container->lazyService('reader', FileReader::class);
+$responder = $container->findLazyService(Responder::class);
+```
+
+Pass the exact implementation class as `$type` when it differs from the ID.
+The class must support native PHP lazy objects and have at least one backed
+instance property. An unsupported target raises `InvalidConfigArgumentException`
+when the proxy is created.
+
+The first access to object state calls `service()` and initializes the returned
+object if it is already lazy. A stored `null` or a different class raises
+`InvalidContainerValueException` at that point. After a successful lookup,
+the proxy reuses that service. The proxy has its own object identity (`===`).
+
 Migrate typed calls from `get($id, Foo::class)` to `service($id, Foo::class)`
 and from `find($id, type: Foo::class)` to `findService($id, Foo::class)`.
 Omit the type when the ID is already the expected class or interface.
