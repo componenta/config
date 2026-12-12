@@ -234,6 +234,19 @@ it('defers missing entry and type errors until the service is used', function ()
         ->and(fn() => $invalid->read())->toThrow(InvalidContainerValueException::class, 'stdClass given');
 });
 
+it('rejects classes with only static and virtual properties', function (): void {
+    $target = new class () {
+        public static string $value = 'computed';
+
+        public string $label {
+            get => self::$value;
+        }
+    };
+
+    expect(fn() => containerValue()->lazyService($target::class))
+        ->toThrow(InvalidConfigArgumentException::class, 'backed instance property');
+});
+
 it('treats DefaultValue::None as no fallback and preserves stored values', function (): void {
     $container = containerValue(['stored' => DefaultValue::None, 'nullable' => null]);
 
