@@ -192,6 +192,12 @@ the array contains explicit PHP references. Object and resource values are
 shared with the caller. `Config::$data` exposes the raw application sections
 as a read-only property.
 
+When the requested type is known at runtime, use
+`$environment->readAs('DATABASE_PORT', ValueType::Int)` with
+`Componenta\Config\ValueType`. The `String`, `Int`, `Float`, `Bool` and `Array`
+cases use the corresponding typed accessors. `Mixed` reads the stored value
+without conversion. A missing key raises `ConfigException`.
+
 ## Runtime descriptors
 
 The helper functions create explicit runtime values:

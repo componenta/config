@@ -98,6 +98,18 @@ final readonly class Environment implements \Countable, \IteratorAggregate, Arra
         return $default;
     }
 
+    public function readAs(string|ConfigPath $key, ValueType $type): mixed
+    {
+        return match ($type) {
+            ValueType::Int => $this->int($key),
+            ValueType::String => $this->string($key),
+            ValueType::Float => $this->float($key),
+            ValueType::Bool => $this->bool($key),
+            ValueType::Array => $this->array($key),
+            ValueType::Mixed => $this->get($key),
+        };
+    }
+
     public function match(
         string|ConfigPath $key,
         mixed $value,

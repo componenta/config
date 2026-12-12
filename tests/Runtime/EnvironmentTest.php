@@ -9,6 +9,39 @@ use Componenta\Config\Environment;
 use Componenta\Config\Exception\ConfigException;
 use Componenta\Config\Exception\InvalidConfigArgumentException;
 use Componenta\Config\Exception\InvalidConfigValueException;
+use Componenta\Config\ValueType;
+
+it('reads an environment key as the requested value type', function (): void {
+    $environment = new Environment([
+        'DATABASE_PORT' => '5432',
+        'VERSION' => 42,
+        'RATE' => '1.25',
+        'DEBUG' => 'off',
+        'TAGS' => 'blue',
+    ]);
+
+    expect($environment->readAs(new ConfigPath('database.port'), ValueType::Int))->toBe(5432)
+        ->and($environment->readAs('VERSION', ValueType::String))->toBe('42')
+        ->and($environment->readAs('RATE', ValueType::Float))->toBe(1.25)
+        ->and($environment->readAs('DEBUG', ValueType::Bool))->toBe(false)
+        ->and($environment->readAs('TAGS', ValueType::Array))->toBe(['blue'])
+        ->and($environment->readAs('DATABASE_PORT', ValueType::Mixed))->toBe('5432');
+});
+
+it('distinguishes a stored null from a missing environment key when reading by type', function (): void {
+    $environment = new Environment(['PRESENT' => null]);
+
+    expect($environment->readAs('PRESENT', ValueType::Mixed))->toBeNull()
+        ->and(fn() => $environment->readAs('MISSING', ValueType::Mixed))
+        ->toThrow(ConfigException::class, "Configuration key 'MISSING' is missing");
+});
+
+it('reports failed conversions using the normalized environment key', function (): void {
+    $environment = new Environment(['DATABASE_PORT' => 'invalid']);
+
+    expect(fn() => $environment->readAs(new ConfigPath('database.port'), ValueType::Int))
+        ->toThrow(InvalidConfigValueException::class, "Cannot convert configuration key 'DATABASE_PORT' to int (got string)");
+});
 
 it('reads literal and ConfigPath environment names', function (): void {
     $environment = new Environment([
