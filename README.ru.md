@@ -292,26 +292,30 @@ PHP-файлы подключаются в изолированной стати
 Значения по умолчанию поддерживают `ContainerEntry`, `ConfigEntry`,
 `EnvironmentEntry` и `LazyValue`.
 
-При пропуске типа или `type: null` метод `get()` проверяет службу по ID,
-если он обозначает класс, интерфейс или перечисление. Несовпадение вызывает
-`InvalidContainerValueException`. Для подходящего объекта автозагрузка
-не нужна. Остальные ID сохраняют исходное значение, включая `null`.
-Проверка простого имени вроде `clock` может вызвать автозагрузчик.
+Метод `get($id)` возвращает значение PSR-11 без изменений и не ищет класс.
+Метод `service($id, $type = null)` проверяет объект по `$type ?? $id`.
+Несовпадение типа, в том числе зарегистрированный `null`, вызывает
+`InvalidContainerValueException`.
 
 ```php
-use Componenta\Stdlib\DefaultValue;
-
-$clock = $container->get(ClockInterface::class);
-$reader = $container->get('reader', ReaderInterface::class);
-$raw = $container->get('clock', DefaultValue::None);
-$optional = $container->find(ClockInterface::class);
+$port = $container->get('http.port');
+$clock = $container->service(ClockInterface::class);
+$reader = $container->service('reader', ReaderInterface::class);
+$logger = $container->findService(LoggerInterface::class);
+$timeout = $container->find('http.timeout', 30);
 ```
 
-Для найденной службы `find()` сначала использует явный тип, затем тип
-из резервного `ContainerEntry`, затем ID. Если ключ заведомо произвольный,
-передайте `DefaultValue::None` в параметр **типа**, чтобы пропустить проверку
-и автозагрузку. Это работает и в `entry()`. Если службы нет, `find()`
-возвращает или вычисляет значение по умолчанию по его собственным правилам.
+Если ID отсутствует, `findService($id, $type = null)` возвращает `null`.
+Для зарегистрированной службы действует та же проверка, что в `service()`.
+Метод `find($id, $default)` при отсутствии ID возвращает или вычисляет
+запасное значение. По умолчанию `DefaultValue::None` означает, что оно
+не задано, и результат равен `null`. Резервный `ContainerEntry` с указанием
+типа по-прежнему проверяет найденную службу.
+
+Замените `get($id, Foo::class)` на `service($id, Foo::class)`, а
+`find($id, type: Foo::class)` на `findService($id, Foo::class)`.
+Если ID уже совпадает с именем ожидаемого класса или интерфейса,
+опустите второй аргумент.
 
 ## Исключения
 

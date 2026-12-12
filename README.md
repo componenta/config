@@ -286,26 +286,28 @@ identity; `ContainerValue` never discovers, rebuilds, or clones Config. Its
 optional fallbacks support `ContainerEntry`, `ConfigEntry`, `EnvironmentEntry`,
 and `LazyValue`.
 
-With no type or with `type: null`, `get()` checks a service against its ID
-when the ID names a class, interface or enum. A mismatch throws
-`InvalidContainerValueException`. A matching object needs no autoload.
-Other IDs keep their original values, including `null`. Looking up a bare
-name such as `clock` can invoke an autoloader.
+Use `get($id)` for a raw PSR-11 value. It returns the stored value unchanged
+and does no class lookup. Use `service($id, $type = null)` for an object.
+The expected type is `$type ?? $id`. A mismatch, including a stored `null`,
+throws `InvalidContainerValueException`.
 
 ```php
-use Componenta\Stdlib\DefaultValue;
-
-$clock = $container->get(ClockInterface::class);
-$reader = $container->get('reader', ReaderInterface::class);
-$raw = $container->get('clock', DefaultValue::None);
-$optional = $container->find(ClockInterface::class);
+$port = $container->get('http.port');
+$clock = $container->service(ClockInterface::class);
+$reader = $container->service('reader', ReaderInterface::class);
+$logger = $container->findService(LoggerInterface::class);
+$timeout = $container->find('http.timeout', 30);
 ```
 
-For a present service, `find()` uses the explicit type first, then the
-type of a `ContainerEntry` fallback, then the ID. Pass `DefaultValue::None`
-as the **type** to skip validation and autoloading for a known opaque ID.
-The same option works with `entry()`. For a missing service, `find()`
-returns or resolves its fallback under that fallback's own contract.
+`findService($id, $type = null)` returns `null` for a missing ID and checks
+any registered service exactly like `service()`. `find($id, $default)`
+returns or resolves the fallback when the ID is missing. Its default
+`DefaultValue::None` means there is no fallback, so the result is `null`.
+A typed `ContainerEntry` fallback keeps its type check for an existing value.
+
+Migrate typed calls from `get($id, Foo::class)` to `service($id, Foo::class)`
+and from `find($id, type: Foo::class)` to `findService($id, Foo::class)`.
+Omit the type when the ID is already the expected class or interface.
 
 ## Errors
 

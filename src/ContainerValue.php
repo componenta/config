@@ -20,30 +20,22 @@ final readonly class ContainerValue implements ContainerInterface
         return $this->container->has($id);
     }
 
+    public function get(string $id): mixed
+    {
+        return $this->container->get($id);
+    }
+
     /**
      * @template TId of string
      * @template T of object
      * @param TId $id
-     * @param class-string<T>|DefaultValue|null $type
-     * @return ($type is null ? (TId is class-string ? new<TId> : mixed) : ($type is DefaultValue ? mixed : T))
+     * @param class-string<T>|null $type
+     * @return ($type is null ? (TId is class-string ? new<TId> : object) : T)
      */
-    public function get(string $id, string|DefaultValue|null $type = null): mixed
+    public function service(string $id, ?string $type = null): object
     {
+        $type ??= $id;
         $service = $this->container->get($id);
-
-        if ($type === DefaultValue::None) {
-            return $service;
-        }
-
-        if ($type === null) {
-            // A matching service needs no autoload. On a miss, class_exists also
-            // loads interfaces and enums, and the loader may register an alias.
-            if ($service instanceof $id || (!class_exists($id) && !interface_exists($id, false))) {
-                return $service;
-            }
-
-            $type = $id;
-        }
 
         if (!$service instanceof $type) {
             throw InvalidContainerValueException::forService($id, $type, $service);
@@ -56,15 +48,24 @@ final readonly class ContainerValue implements ContainerInterface
      * @template TId of string
      * @template T of object
      * @param TId $id
-     * @param class-string<T>|DefaultValue|null $type
-     * @return ($default is null ? ($type is null ? (TId is class-string ? new<TId>|null : mixed) : ($type is DefaultValue ? mixed : T|null)) : mixed)
+     * @param class-string<T>|null $type
+     * @return ($type is null ? (TId is class-string ? new<TId>|null : object|null) : T|null)
      */
-    public function find(string $id, mixed $default = null, string|DefaultValue|null $type = null): mixed
+    public function findService(string $id, ?string $type = null): ?object
     {
-        if ($this->container->has($id)) {
-            $type ??= $default instanceof ContainerEntry ? $default->type : null;
+        return $this->has($id) ? $this->service($id, $type) : null;
+    }
 
-            return $this->get($id, $type);
+    public function find(string $id, mixed $default = DefaultValue::None): mixed
+    {
+        if ($this->has($id)) {
+            return $default instanceof ContainerEntry && $default->type !== null
+                ? $this->service($id, $default->type)
+                : $this->get($id);
+        }
+
+        if ($default === DefaultValue::None) {
+            return null;
         }
 
         if ($default instanceof ContainerEntry) {
