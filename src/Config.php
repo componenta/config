@@ -8,9 +8,7 @@ use Componenta\Arrayable\Arrayable;
 use Componenta\Config\Exception\ConfigException;
 use Componenta\Config\Exception\ConfigResolutionException;
 use Componenta\Config\Exception\InvalidConfigArgumentException;
-use Componenta\Config\Exception\InvalidConfigValueException;
 use Componenta\Config\Internal\ArraySnapshot;
-use Componenta\Config\Internal\TypeConverter;
 use Componenta\Stdlib\DefaultValue;
 use Fiber;
 use ReflectionReference;
@@ -120,56 +118,28 @@ final class Config implements \Countable, \IteratorAggregate, \ArrayAccess, Arra
         int|string|ConfigPath $key,
         mixed $default = DefaultValue::None,
     ): string {
-        $value = $this->get($key, $default);
-        $result = TypeConverter::toString($value);
-
-        if ($result === null) {
-            throw InvalidConfigValueException::cannotConvert((string) $key, 'string', $value);
-        }
-
-        return $result;
+        return ValueType::String->convert($this->get($key, $default), (string) $key);
     }
 
     public function int(
         int|string|ConfigPath $key,
         mixed $default = DefaultValue::None,
     ): int {
-        $value = $this->get($key, $default);
-        $result = TypeConverter::toInt($value);
-
-        if ($result === null) {
-            throw InvalidConfigValueException::cannotConvert((string) $key, 'int', $value);
-        }
-
-        return $result;
+        return ValueType::Int->convert($this->get($key, $default), (string) $key);
     }
 
     public function float(
         int|string|ConfigPath $key,
         mixed $default = DefaultValue::None,
     ): float {
-        $value = $this->get($key, $default);
-        $result = TypeConverter::toFloat($value);
-
-        if ($result === null) {
-            throw InvalidConfigValueException::cannotConvert((string) $key, 'float', $value);
-        }
-
-        return $result;
+        return ValueType::Float->convert($this->get($key, $default), (string) $key);
     }
 
     public function bool(
         int|string|ConfigPath $key,
         mixed $default = DefaultValue::None,
     ): bool {
-        $value = $this->get($key, $default);
-        $result = TypeConverter::toBool($value);
-
-        if ($result === null) {
-            throw InvalidConfigValueException::cannotConvert((string) $key, 'bool', $value);
-        }
-
-        return $result;
+        return ValueType::Bool->convert($this->get($key, $default), (string) $key);
     }
 
     /** @return array<array-key, mixed> */
@@ -177,7 +147,7 @@ final class Config implements \Countable, \IteratorAggregate, \ArrayAccess, Arra
         int|string|ConfigPath $key,
         mixed $default = DefaultValue::None,
     ): array {
-        return TypeConverter::toArray($this->get($key, $default));
+        return ValueType::Array->convert($this->get($key, $default), (string) $key);
     }
 
     /** @param int|string|ConfigPath|array<int|string|ConfigPath> $keys */

@@ -7,9 +7,7 @@ namespace Componenta\Config;
 use Componenta\Arrayable\Arrayable;
 use Componenta\Config\Exception\ConfigException;
 use Componenta\Config\Exception\InvalidConfigArgumentException;
-use Componenta\Config\Exception\InvalidConfigValueException;
 use Componenta\Config\Internal\ArraySnapshot;
-use Componenta\Config\Internal\TypeConverter;
 use Componenta\Stdlib\DefaultValue;
 
 /**
@@ -81,33 +79,14 @@ final readonly class Environment implements \Countable, \IteratorAggregate, Arra
 
     public function get(string|ConfigPath $key, mixed $default = DefaultValue::None): mixed
     {
-        $name = $this->normalize($key);
-
-        if (array_key_exists($name, $this->data)) {
-            $value = $this->data[$name];
-
-            return is_array($value) && $this->copyOnRead
-                ? ArraySnapshot::copy($value)
-                : $value;
-        }
-
-        if ($default === DefaultValue::None) {
-            throw ConfigException::missingKey($name);
-        }
-
-        return $default;
+        return $this->lookup($this->normalize($key), $default);
     }
 
     public function readAs(string|ConfigPath $key, ValueType $type): mixed
     {
-        return match ($type) {
-            ValueType::Int => $this->int($key),
-            ValueType::String => $this->string($key),
-            ValueType::Float => $this->float($key),
-            ValueType::Bool => $this->bool($key),
-            ValueType::Array => $this->array($key),
-            ValueType::Mixed => $this->get($key),
-        };
+        $name = $this->normalize($key);
+
+        return $type->convert($this->lookup($name), $name);
     }
 
     public function match(
@@ -130,72 +109,36 @@ final readonly class Environment implements \Countable, \IteratorAggregate, Arra
         string|ConfigPath $key,
         string|DefaultValue $default = DefaultValue::None,
     ): string {
-        $value = $this->get($key, $default);
-        $result = TypeConverter::toString($value);
+        $name = $this->normalize($key);
 
-        if ($result === null) {
-            throw InvalidConfigValueException::cannotConvert(
-                $this->normalize($key),
-                'string',
-                $value,
-            );
-        }
-
-        return $result;
+        return ValueType::String->convert($this->lookup($name, $default), $name);
     }
 
     public function int(
         string|ConfigPath $key,
         int|DefaultValue $default = DefaultValue::None,
     ): int {
-        $value = $this->get($key, $default);
-        $result = TypeConverter::toInt($value);
+        $name = $this->normalize($key);
 
-        if ($result === null) {
-            throw InvalidConfigValueException::cannotConvert(
-                $this->normalize($key),
-                'int',
-                $value,
-            );
-        }
-
-        return $result;
+        return ValueType::Int->convert($this->lookup($name, $default), $name);
     }
 
     public function float(
         string|ConfigPath $key,
         float|DefaultValue $default = DefaultValue::None,
     ): float {
-        $value = $this->get($key, $default);
-        $result = TypeConverter::toFloat($value);
+        $name = $this->normalize($key);
 
-        if ($result === null) {
-            throw InvalidConfigValueException::cannotConvert(
-                $this->normalize($key),
-                'float',
-                $value,
-            );
-        }
-
-        return $result;
+        return ValueType::Float->convert($this->lookup($name, $default), $name);
     }
 
     public function bool(
         string|ConfigPath $key,
         bool|DefaultValue $default = DefaultValue::None,
     ): bool {
-        $value = $this->get($key, $default);
-        $result = TypeConverter::toBool($value);
+        $name = $this->normalize($key);
 
-        if ($result === null) {
-            throw InvalidConfigValueException::cannotConvert(
-                $this->normalize($key),
-                'bool',
-                $value,
-            );
-        }
-
-        return $result;
+        return ValueType::Bool->convert($this->lookup($name, $default), $name);
     }
 
     /**
@@ -206,7 +149,9 @@ final readonly class Environment implements \Countable, \IteratorAggregate, Arra
         string|ConfigPath $key,
         array|DefaultValue $default = DefaultValue::None,
     ): array {
-        return TypeConverter::toArray($this->get($key, $default));
+        $name = $this->normalize($key);
+
+        return ValueType::Array->convert($this->lookup($name, $default), $name);
     }
 
     /** @return array<string, mixed> */
@@ -267,6 +212,23 @@ final readonly class Environment implements \Countable, \IteratorAggregate, Arra
             }
         }
         return $named;
+    }
+
+    private function lookup(string $name, mixed $default = DefaultValue::None): mixed
+    {
+        if (array_key_exists($name, $this->data)) {
+            $value = $this->data[$name];
+
+            return is_array($value) && $this->copyOnRead
+                ? ArraySnapshot::copy($value)
+                : $value;
+        }
+
+        if ($default === DefaultValue::None) {
+            throw ConfigException::missingKey($name);
+        }
+
+        return $default;
     }
 
     private function normalize(string|ConfigPath $key): string

@@ -194,9 +194,10 @@ as a read-only property.
 
 When the requested type is known at runtime, use
 `$environment->readAs('DATABASE_PORT', ValueType::Int)` with
-`Componenta\Config\ValueType`. The `String`, `Int`, `Float`, `Bool` and `Array`
-cases use the corresponding typed accessors. `Mixed` reads the stored value
-without conversion. A missing key raises `ConfigException`.
+`Componenta\Config\ValueType`. A missing key raises `ConfigException`.
+For an already resolved value, `ValueType::Int->convert($value, 'DATABASE_PORT')`
+applies the same rules as the typed accessors. The key is used only in conversion
+errors. `Mixed` preserves the value, including `null`.
 
 ## Runtime descriptors
 
