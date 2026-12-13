@@ -58,6 +58,25 @@ test('recursive defaults report a string path including numeric array keys', fun
     }
 });
 
+test('array defaults still detect a cycle when a lazy value replaces the active reference with a scalar', function (): void {
+    $branch = [];
+    $branch['change'] = new LazyValue(static function () use (&$branch): string {
+        $branch = 'replaced';
+
+        return 'ready';
+    });
+    $branch['self'] = &$branch;
+    $config = new Config([], new Environment([]));
+
+    try {
+        $config->array('missing', ['branch' => &$branch]);
+        \PHPUnit\Framework\Assert::fail('A recursive default must fail.');
+    } catch (ConfigResolutionException $exception) {
+        expect($exception->path)->toBe(['default', 'branch', 'self'])
+            ->and($exception->getMessage())->toBe('Circular configuration array detected at default.branch.self.');
+    }
+});
+
 test('typed accessors preserve numeric and nested keys in conversion errors', function (
     string $accessor,
     int|ConfigPath $key,

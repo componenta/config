@@ -294,20 +294,10 @@ final class Config implements \Countable, \IteratorAggregate, \ArrayAccess, Arra
                     'descriptor' => $value,
                 ];
                 $labels[] = $label;
-            }
 
-            if ($value instanceof EnvironmentEntry) {
-                $value = $value->resolve($this->environment);
-                continue;
-            }
-
-            if ($value instanceof ConfigEntry) {
-                $value = $value->resolve($this);
-                continue;
-            }
-
-            if ($value instanceof LazyValue) {
-                $value = $value->resolve($this);
+                $value = $value instanceof EnvironmentEntry
+                    ? $value->resolve($this->environment)
+                    : $value->resolve($this);
                 continue;
             }
 
@@ -322,6 +312,12 @@ final class Config implements \Countable, \IteratorAggregate, \ArrayAccess, Arra
                 $resolved = [];
 
                 foreach ($value as $key => $item) {
+                    // A lazy callback can replace an active array reference with a scalar.
+                    if (!is_array($item) && !is_object($item) && $arrayReferences === []) {
+                        $resolved[$key] = $item;
+                        continue;
+                    }
+
                     $itemPath = [...$path, (string) $key];
                     $childReferences = $arrayReferences;
                     $reference = ReflectionReference::fromArrayElement($value, $key);

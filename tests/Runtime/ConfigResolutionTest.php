@@ -45,6 +45,31 @@ it('recursively resolves descriptors throughout a selected array subtree', funct
     ])->and($calls)->toBe(1);
 });
 
+it('resolves mixed arrays in order and detaches scalar references from the result', function (): void {
+    $value = 0;
+    $defaults = [
+        4 => &$value,
+        '01' => null,
+        'change' => new LazyValue(static function () use (&$value): bool {
+            $value = 7;
+
+            return false;
+        }),
+        'nested' => ['after' => &$value, 'label' => '0'],
+    ];
+    $config = new Config([], new Environment([]));
+
+    $result = $config->array('missing', $defaults);
+    $value = 42;
+
+    expect($result)->toBe([
+        4 => 0,
+        '01' => null,
+        'change' => false,
+        'nested' => ['after' => 7, 'label' => '0'],
+    ]);
+});
+
 it('recursively resolves descriptor results in the same runtime config context', function (): void {
     $environment = new Environment(['APP_NAME' => 'runtime']);
     $config = new Config([
