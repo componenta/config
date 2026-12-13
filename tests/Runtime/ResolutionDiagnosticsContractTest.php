@@ -29,6 +29,15 @@ test('cycle diagnostics contain only the repeating portion of a nested lookup', 
     }
 });
 
+test('a scalar fallback cannot hide a cycle through the same missing key', function (): void {
+    $config = new Config([], new Environment([]));
+    $fallback = new ConfigEntry('missing', 0);
+
+    expect(fn() => $config->get('missing', $fallback))
+        ->toThrow(ConfigResolutionException::class, 'Circular configuration resolution detected: missing -> missing.')
+        ->and($config->get('missing', 0))->toBe(0);
+});
+
 test('descriptor diagnostics identify a repeated environment entry after a lazy prefix', function (): void {
     $entry = new EnvironmentEntry('LOOP');
     $config = new Config([

@@ -86,11 +86,22 @@ final class Config implements \Countable, \IteratorAggregate, \ArrayAccess, Arra
         mixed $default = DefaultValue::None,
     ): mixed {
         $context = Fiber::getCurrent() ?? $this->mainResolutionContext;
+        $found = !$key instanceof ConfigPath && array_key_exists($key, $this->values);
+        $value = $found ? $this->values[$key] : null;
+
+        if ($found && !is_array($value) && !is_object($value) && !isset($this->resolutionStacks[$context])) {
+            // A first read still makes this instance non-serializable.
+            $this->resolutionStacks ??= new WeakMap();
+
+            return $value;
+        }
+
         $this->beginResolution($context, $key);
 
         try {
-            $found = false;
-            $value = $this->resolveKey($key, $found);
+            if ($key instanceof ConfigPath) {
+                $value = $this->resolvePathKey($key->toArray(), $found);
+            }
 
             if ($found) {
                 return $this->resolveValue($value, [(string) $key]);
@@ -496,13 +507,12 @@ final class Config implements \Countable, \IteratorAggregate, \ArrayAccess, Arra
         }
 
         $stack = $stacks[$context];
-        array_pop($stack);
-
-        if ($stack === []) {
+        if (count($stack) === 1) {
             unset($stacks[$context]);
             return;
         }
 
+        array_pop($stack);
         $stacks[$context] = $stack;
     }
 }

@@ -132,6 +132,15 @@ it('shares the identity of an object even when its array slot was a reference', 
         ->and($config->toArray()['service'])->toBe($object);
 });
 
+it('preserves the serialization boundary after reading an explicit null', function (): void {
+    $config = new Config(['mode' => null], new Environment([]));
+    $snapshot = serialize($config);
+
+    expect($config->get('mode', 'fallback'))->toBeNull()
+        ->and(fn() => serialize($config))->toThrow(\Exception::class, "Serialization of 'WeakMap' is not allowed")
+        ->and(serialize(clone $config))->toBe($snapshot);
+});
+
 it('restores application values and the shared environment from a native snapshot', function (): void {
     $mode = 'prod';
     $environment = new Environment(['MODE' => &$mode]);
