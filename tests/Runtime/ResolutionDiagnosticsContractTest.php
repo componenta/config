@@ -12,6 +12,7 @@ use Componenta\Config\EnvironmentEntry;
 use Componenta\Config\Exception\ConfigResolutionException;
 use Componenta\Config\Exception\InvalidConfigValueException;
 use Componenta\Config\LazyValue;
+use Fiber;
 
 test('cycle diagnostics contain only the repeating portion of a nested lookup', function (): void {
     $config = new Config([
@@ -36,6 +37,22 @@ test('a scalar fallback cannot hide a cycle through the same missing key', funct
     expect(fn() => $config->get('missing', $fallback))
         ->toThrow(ConfigResolutionException::class, 'Circular configuration resolution detected: missing -> missing.')
         ->and($config->get('missing', 0))->toBe(0);
+});
+
+test('scalar reads preserve the active lookup of a suspended Fiber', function (): void {
+    $config = new Config(['enabled' => true], new Environment([]));
+    $fallback = new LazyValue(static function (Config $current): bool {
+        Fiber::suspend();
+
+        return $current->bool('enabled') && $current->bool('missing', false);
+    });
+    $reader = new Fiber(static fn(): mixed => $config->get('missing', $fallback));
+
+    $reader->start();
+
+    expect($config->bool('enabled'))->toBeTrue()
+        ->and(fn() => $reader->resume())
+        ->toThrow(ConfigResolutionException::class, 'Circular configuration resolution detected: missing -> missing.');
 });
 
 test('descriptor diagnostics identify a repeated environment entry after a lazy prefix', function (): void {
