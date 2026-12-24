@@ -35,7 +35,7 @@ it('excluding nested keys does not mutate referenced arrays in the source config
 it('preserves sibling paths when selecting and ignores missing or scalar paths when excluding', function (): void {
     $config = new Config(['settings' => ['host' => 'localhost', 'port' => 5432], 'scalar' => 5], new Environment([]));
 
-    expect($config->only([new ConfigPath('settings.host'), new ConfigPath('settings.port'), 'missing'])->toArray())
+    expect($config->only([new ConfigPath('settings.host'), 'missing', new ConfigPath('settings.port')])->toArray())
         ->toBe(['settings' => ['host' => 'localhost', 'port' => 5432]])
         ->and($config->only('scalar')->toArray())->toBe(['scalar' => 5])
         ->and($config->except('scalar')->toArray())->toBe(['settings' => ['host' => 'localhost', 'port' => 5432]])

@@ -44,22 +44,20 @@ final class LazyValue
 
     public function resolve(Config|ContainerValue $context): mixed
     {
-        if ($this->cache) {
-            $values = $this->values ??= new WeakMap();
-            if (isset($values[$context])) {
-                return $values[$context][0];
-            }
+        $execution = Fiber::getCurrent() ?? $this->mainExecution;
+        // Another Fiber can populate the cache while this callback is suspended.
+        if (isset($this->resolving[$context][$execution])) {
+            throw ConfigResolutionException::lazyValueCycle();
         }
 
-        $execution = Fiber::getCurrent() ?? $this->mainExecution;
+        if ($this->cache && isset($this->values[$context])) {
+            return $this->values[$context][0];
+        }
+
         $resolving = $this->resolving ??= new WeakMap();
         /** @var WeakMap<object, true> $executions */
         $executions = $resolving[$context] ?? new WeakMap();
         $resolving[$context] = $executions;
-
-        if (isset($executions[$execution])) {
-            throw ConfigResolutionException::lazyValueCycle();
-        }
 
         $executions[$execution] = true;
         try {

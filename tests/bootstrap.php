@@ -58,7 +58,7 @@ if (defined('COMPONENTA_CONFIG_MUTATION_ARGUMENTS')) {
                 '--compact',
                 '--colors=never',
                 '--bail',
-                '--do-not-cache-result',
+                '--do-not-record-test-run-history',
             ], $packageDirectory, reportDirectory: $packageDirectory . '/.phpunit.cache/mutation-workers');
         \Pest\Mutate\Event\Facade::instance()->registerSubscriber($fallback);
         $coverage = new \Componenta\Config\Tests\Support\MutationCoverage($fallback);

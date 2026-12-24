@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Componenta\Config\Tests\Contract;
 
+use Componenta\Config\Tests\Support\MutationCoverage;
 use Pest\Mutate\Support\StreamWrapper;
+use SebastianBergmann\CodeCoverage\Data\ProcessedCodeCoverageData;
 use Symfony\Component\Process\Process;
 
 test('mutation workers inherit the selected PHP configuration', function (): void {
@@ -26,6 +28,7 @@ test('mutation workers inherit the selected PHP configuration', function (): voi
             . '$process = new Symfony\\Component\\Process\\Process([...$command, "-r", \'echo ini_get("precision");\']);'
             . '$process->run(); echo $process->getOutput(); exit($process->getExitCode());';
         $process = new Process([PHP_BINARY, '-c', $ini, '-r', $script], $root, [
+            'PHP_INI_SCAN_DIR' => '',
             'PEST_MUTATION_TESTING' => false,
             'PEST_MUTATION_FILE' => false,
             'XDEBUG_MODE' => 'off',
@@ -40,4 +43,15 @@ test('mutation workers inherit the selected PHP configuration', function (): voi
             StreamWrapper::enable();
         }
     }
+});
+
+test('mutation selectors group sparse test indexes without covering unexecuted lines', function (): void {
+    $data = new ProcessedCodeCoverageData();
+    $data->setTestIds([3 => 'First::one', 8 => 'First::two', 12 => 'Second::one']);
+    $data->setLineCoverage(['Config.php' => [10 => [3 => 1, 8 => 2], 11 => [], 12 => null, 13 => [12 => 1]]]);
+
+    MutationCoverage::selectTestClasses($data);
+
+    expect($data->testIds())->toBe(['First::', 'Second::'])
+        ->and($data->lineCoverage())->toBe(['Config.php' => [10 => [0 => 1], 11 => [], 12 => null, 13 => [1 => 1]]]);
 });

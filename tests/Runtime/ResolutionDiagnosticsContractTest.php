@@ -30,13 +30,31 @@ test('cycle diagnostics contain only the repeating portion of a nested lookup', 
     }
 });
 
-test('a scalar fallback cannot hide a cycle through the same missing key', function (): void {
+test('a scalar fallback cannot hide a cycle through the same missing key', function (
+    int|string|ConfigPath $key,
+    int|string|ConfigPath $reference,
+    string $cycle,
+): void {
     $config = new Config([], new Environment([]));
-    $fallback = new ConfigEntry('missing', 0);
+    $fallback = new ConfigEntry($reference, 0);
 
-    expect(fn() => $config->get('missing', $fallback))
-        ->toThrow(ConfigResolutionException::class, 'Circular configuration resolution detected: missing -> missing.')
-        ->and($config->get('missing', 0))->toBe(0);
+    expect(fn() => $config->get($key, $fallback))
+        ->toThrow(ConfigResolutionException::class, 'Circular configuration resolution detected: ' . $cycle . '.')
+        ->and($config->get($key, 0))->toBe(0);
+})->with([
+    'literal' => ['missing', 'missing', 'missing -> missing'],
+    'integer and decimal string' => [7, '7', '7 -> 7'],
+    'single path segment and literal' => [new ConfigPath('missing'), 'missing', 'missing -> missing'],
+]);
+
+test('a dotted literal can reference the path with the same spelling and then a different path', function (): void {
+    $config = new Config([
+        'app.name' => new ConfigEntry(new ConfigPath('app.name')),
+        'app' => ['name' => new ConfigEntry(new ConfigPath('site.title'))],
+        'site' => ['title' => 'Example'],
+    ], new Environment([]));
+
+    expect($config->get('app.name'))->toBe('Example');
 });
 
 test('scalar reads preserve the active lookup of a suspended Fiber', function (): void {
@@ -70,6 +88,22 @@ test('descriptor diagnostics identify a repeated environment entry after a lazy 
     }
 });
 
+test('a descriptor cycle through a ConfigEntry reports the chain and allows a retry', function (bool $stored): void {
+    $next = null;
+    $lazy = new LazyValue(static function () use (&$next): mixed {
+        $result = $next;
+        $next = 'recovered';
+
+        return $result;
+    }, cache: false);
+    $next = new ConfigEntry('other', $lazy);
+    $config = new Config($stored ? ['first' => $lazy, 'other' => $lazy] : ['first' => $lazy], new Environment([]));
+
+    expect(fn() => $config->get('first'))
+        ->toThrow(ConfigResolutionException::class, 'LazyValue -> ConfigEntry -> LazyValue')
+        ->and($config->get('first'))->toBe('recovered');
+})->with(['stored value' => true, 'default value' => false]);
+
 test('recursive defaults report a string path including numeric array keys', function (): void {
     $recursive = [];
     $recursive['again'] = &$recursive;
@@ -102,6 +136,28 @@ test('array defaults still detect a cycle when a lazy value replaces the active 
             ->and($exception->getMessage())->toBe('Circular configuration array detected at default.branch.self.');
     }
 });
+
+test('a ConfigEntry keeps active array references when a lazy value replaces a branch', function (
+    bool $stored,
+    string $path,
+): void {
+    $branch = [];
+    $lazy = new LazyValue(static function () use (&$branch): array {
+        $branch = 'replaced';
+
+        return ['self' => &$branch];
+    });
+    $branch = ['via' => new ConfigEntry('other', $lazy)];
+    $default = ['branch' => &$branch];
+    $config = new Config($stored ? ['other' => $lazy] : [], new Environment([]));
+
+    expect(fn() => $config->array('missing', $default))
+        ->toThrow(ConfigResolutionException::class, 'Circular configuration array detected at ' . $path . '.')
+        ->and($config->array('missing', $default))->toBe(['branch' => 'replaced']);
+})->with([
+    'stored value' => [true, 'other.self'],
+    'default value' => [false, 'default.self'],
+]);
 
 test('typed accessors preserve numeric and nested keys in conversion errors', function (
     string $accessor,

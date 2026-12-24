@@ -106,6 +106,7 @@ final class FileProvider
             ));
         }
 
+        $files = array_unique($files);
         sort($files, SORT_STRING);
 
         return array_values(array_filter($files, 'is_file'));

@@ -9,12 +9,13 @@ use Pest\Mutate\Event\Events\TestSuite\StartMutationGenerationSubscriber;
 use Pest\Mutate\Mutation;
 use Pest\Support\Coverage;
 use RuntimeException;
-use SebastianBergmann\CodeCoverage\CodeCoverage;
-use SebastianBergmann\CodeCoverage\Report\PHP;
+use SebastianBergmann\CodeCoverage\Data\ProcessedCodeCoverageData;
+use SebastianBergmann\CodeCoverage\Serialization\Serializer;
+use SebastianBergmann\CodeCoverage\Serialization\Unserializer;
 
 final class MutationCoverage implements StartMutationGenerationSubscriber
 {
-    /** @var array<string,array<int,list<string>|null>> */
+    /** @var array<string,array<int,true>> */
     private array $coveredLines = [];
     public function __construct(private readonly MutationFallback $fallback) {}
 
@@ -25,30 +26,21 @@ final class MutationCoverage implements StartMutationGenerationSubscriber
         if ($path === '') {
             throw new RuntimeException('Pest did not provide a mutation coverage path.');
         }
-        $coverage = require $path;
-        if (!$coverage instanceof CodeCoverage) {
-            throw new RuntimeException('Pest did not produce a valid mutation coverage report.');
+        $report = (new Unserializer())->unserialize($path);
+        $data = $report['codeCoverage'];
+        $base = $report['basePath'] === '' ? '' : $report['basePath'] . DIRECTORY_SEPARATOR;
+        $this->coveredLines = [];
+        foreach ($data->lineCoverage() as $file => $lines) {
+            foreach ($lines as $line => $hits) {
+                if ($hits !== null && $hits !== []) {
+                    $this->coveredLines[$base . $file][$line] = true;
+                }
+            }
         }
 
-        $data = $coverage->getData();
-        $lines = $data->lineCoverage();
-        foreach ($lines as &$file) {
-            foreach ($file as &$tests) {
-                if ($tests === null) {
-                    continue;
-                }
-                // Whole classes retain every covering test without exceeding Windows process limits.
-                $tests = array_values(array_unique(array_map(static function (string $test): string {
-                    $separator = strpos($test, '::');
-                    return $separator === false ? $test : substr($test, 0, $separator + 2);
-                }, $tests)));
-            }
-            unset($tests);
-        }
-        unset($file);
-        $this->coveredLines = $lines;
-        $data->setLineCoverage($lines);
-        (new PHP())->process($coverage, $path);
+        // Pest reads this temporary report to build filters for its workers.
+        self::selectTestClasses($data);
+        (new Serializer())->write($path, $report);
 
         // Coverage is complete; subsequent PHP processes only need to execute assertions.
         putenv('XDEBUG_MODE=off');
@@ -56,10 +48,37 @@ final class MutationCoverage implements StartMutationGenerationSubscriber
         $_ENV['XDEBUG_MODE'] = 'off';
     }
 
+    public static function selectTestClasses(ProcessedCodeCoverageData $data): void
+    {
+        $selectors = [];
+        $indexes = [];
+        foreach ($data->testIds() as $index => $id) {
+            $name = str_contains($id, '::') ? explode('::', $id, 2)[0] . '::' : $id;
+            $indexes[$index] = $selectors[$name] ??= count($selectors);
+        }
+        $lines = $data->lineCoverage();
+        foreach ($lines as &$byLine) {
+            foreach ($byLine as &$hits) {
+                if ($hits === null || $hits === []) {
+                    continue;
+                }
+                $selected = [];
+                foreach ($hits as $index => $_) {
+                    $selected[$indexes[$index]] = 1;
+                }
+                $hits = $selected;
+            }
+            unset($hits);
+        }
+        unset($byLine);
+        $data->setTestIds(array_flip($selectors));
+        $data->setLineCoverage($lines);
+    }
+
     public function covers(Mutation $mutation): bool
     {
         foreach (range($mutation->startLine, $mutation->endLine) as $line) {
-            if (($this->coveredLines[$mutation->file->getRealPath()][$line] ?? []) !== []) {
+            if (isset($this->coveredLines[$mutation->file->getRealPath()][$line])) {
                 return true;
             }
         }

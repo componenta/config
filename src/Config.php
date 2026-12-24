@@ -85,33 +85,59 @@ final class Config implements \Countable, \IteratorAggregate, \ArrayAccess, Arra
         int|string|ConfigPath $key,
         mixed $default = DefaultValue::None,
     ): mixed {
-        $context = Fiber::getCurrent() ?? $this->mainResolutionContext;
-        $found = !$key instanceof ConfigPath && array_key_exists($key, $this->values);
-        $value = $found ? $this->values[$key] : null;
+        // A first read prevents serialization even if a lazy path fails to initialize.
+        $this->resolutionStacks ??= new WeakMap();
 
-        if ($found && !is_array($value) && !is_object($value) && !isset($this->resolutionStacks[$context])) {
-            // A first read still makes this instance non-serializable.
-            $this->resolutionStacks ??= new WeakMap();
+        if (!$key instanceof ConfigPath && array_key_exists($key, $this->values)) {
+            $value = $this->values[$key];
+            $found = true;
+        } else {
+            $found = false;
+            $value = $this->resolveKey($key, $found);
+            if (!$found) {
+                $value = $default;
+            }
+        }
 
+        if (!is_array($value) && !is_object($value)
+            && !isset($this->resolutionStacks[Fiber::getCurrent() ?? $this->mainResolutionContext])
+        ) {
             return $value;
         }
 
+        return $this->resolveLookup($key, $value, $found, 0);
+    }
+
+    /**
+     * @param array<int, array{position: int, descriptor: object}> $positions
+     * @param list<string> $labels
+     * @param array<string, true> $arrayReferences
+     */
+    private function resolveLookup(
+        int|string|ConfigPath $key,
+        mixed $value,
+        bool $found,
+        int $depth,
+        array $positions = [],
+        array $labels = [],
+        array $arrayReferences = [],
+    ): mixed {
+        $context = Fiber::getCurrent() ?? $this->mainResolutionContext;
         $this->beginResolution($context, $key);
 
         try {
-            if ($key instanceof ConfigPath) {
-                $value = $this->resolvePathKey($key->toArray(), $found);
-            }
-
-            if ($found) {
-                return $this->resolveValue($value, [(string) $key]);
-            }
-
-            if ($default === DefaultValue::None) {
+            if (!$found && $value === DefaultValue::None) {
                 throw ConfigException::missingKey((string) $key);
             }
 
-            return $this->resolveDefault($default);
+            return $this->resolveValueRecursive(
+                $value,
+                [$found ? (string) $key : 'default'],
+                $depth,
+                $positions,
+                $labels,
+                $arrayReferences,
+            );
         } finally {
             $this->endResolution($context);
         }
@@ -242,17 +268,6 @@ final class Config implements \Countable, \IteratorAggregate, \ArrayAccess, Arra
         throw new \RuntimeException('Config is immutable');
     }
 
-    private function resolveDefault(mixed $default): mixed
-    {
-        return $this->resolveValue($default, ['default']);
-    }
-
-    /** @param non-empty-list<string> $path */
-    private function resolveValue(mixed $value, array $path): mixed
-    {
-        return $this->resolveValueRecursive($value, $path);
-    }
-
     /**
      * @param non-empty-list<string> $path
      * @param array<int, array{position: int, descriptor: object}> $positions
@@ -262,10 +277,10 @@ final class Config implements \Countable, \IteratorAggregate, \ArrayAccess, Arra
     private function resolveValueRecursive(
         mixed $value,
         array $path,
-        array $positions = [],
-        array $labels = [],
-        array $arrayReferences = [],
-        int $depth = 0,
+        int $depth,
+        array $positions,
+        array $labels,
+        array $arrayReferences,
     ): mixed {
         while (true) {
             if ($value instanceof EnvironmentEntry
@@ -280,12 +295,25 @@ final class Config implements \Countable, \IteratorAggregate, \ArrayAccess, Arra
                 }
 
                 ++$depth;
+                if ($value instanceof ConfigEntry) {
+                    // A referenced key continues this chain and resolves its own subtree.
+                    $labels[] = 'ConfigEntry';
+                    $found = false;
+                    $next = $this->resolveKey($value->key, $found);
+
+                    return $this->resolveLookup(
+                        $value->key,
+                        $found ? $next : $value->default,
+                        $found,
+                        $depth,
+                        $positions,
+                        $labels,
+                        $arrayReferences,
+                    );
+                }
+
                 $identity = spl_object_id($value);
-                $label = match (true) {
-                    $value instanceof EnvironmentEntry => 'EnvironmentEntry',
-                    $value instanceof ConfigEntry => 'ConfigEntry',
-                    default => 'LazyValue',
-                };
+                $label = $value instanceof EnvironmentEntry ? 'EnvironmentEntry' : 'LazyValue';
 
                 if (array_key_exists($identity, $positions)
                     && $positions[$identity]['descriptor'] === $value
@@ -300,15 +328,19 @@ final class Config implements \Countable, \IteratorAggregate, \ArrayAccess, Arra
                     throw ConfigResolutionException::descriptorCycle($path);
                 }
 
+                $next = $value instanceof EnvironmentEntry
+                    ? $value->resolve($this->environment)
+                    : $value->resolve($this);
+                if (!is_array($next) && !is_object($next)) {
+                    return $next;
+                }
+
                 $positions[$identity] = [
                     'position' => count($labels),
                     'descriptor' => $value,
                 ];
                 $labels[] = $label;
-
-                $value = $value instanceof EnvironmentEntry
-                    ? $value->resolve($this->environment)
-                    : $value->resolve($this);
+                $value = $next;
                 continue;
             }
 
@@ -348,10 +380,10 @@ final class Config implements \Countable, \IteratorAggregate, \ArrayAccess, Arra
                     $resolved[$key] = $this->resolveValueRecursive(
                         $item,
                         $itemPath,
+                        $depth + 1,
                         $positions,
                         $labels,
                         $childReferences,
-                        $depth + 1,
                     );
                 }
 
@@ -478,10 +510,10 @@ final class Config implements \Countable, \IteratorAggregate, \ArrayAccess, Arra
     {
         $stacks = $this->resolutionStacks ??= new WeakMap();
         $stack = $stacks[$context] ?? [];
-        $identity = $key instanceof ConfigPath
-            ? 'path:' . $key->value
-            : get_debug_type($key) . ':' . (string) $key;
         $label = (string) $key;
+        $identity = $key instanceof ConfigPath && $key->isNested()
+            ? 'path:' . $label
+            : 'key:' . $label;
 
         foreach ($stack as $index => $entry) {
             if ($entry['key'] !== $identity) {

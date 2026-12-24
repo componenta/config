@@ -59,7 +59,7 @@ it('returns one contribution per matched file in lexical order without merging',
     }
 });
 
-it('matches files across nested brace alternatives in lexical order', function (): void {
+it('returns each file once in lexical order across brace alternatives', function (string $pattern): void {
     $directory = fileProviderDirectory();
     file_put_contents($directory . '/c.php', '<?php return ["name" => "c"];');
     file_put_contents($directory . '/a.json', '{"name":"a"}');
@@ -67,7 +67,7 @@ it('matches files across nested brace alternatives in lexical order', function (
     file_put_contents($directory . '/other.php', '<?php return ["name" => "other"];');
 
     try {
-        $provider = new FileProvider($directory . '/{c,{b,a}}.{php,json}');
+        $provider = new FileProvider($directory . '/' . $pattern);
 
         expect(iterator_to_array($provider(), false))->toBe([
             ['name' => 'a'],
@@ -75,6 +75,34 @@ it('matches files across nested brace alternatives in lexical order', function (
             ['name' => 'c'],
         ]);
     } finally {
+        removeFileProviderDirectory($directory);
+    }
+})->with([
+    'nested' => ['{c,{b,a}}.{php,json}'],
+    'overlapping' => ['{c.php,*.json,b.php,a.json}'],
+]);
+
+it('loads the matched relative PHP file even when include_path contains the same name', function (): void {
+    $cwd = getcwd();
+    $includePath = get_include_path();
+    if ($cwd === false || $includePath === false) {
+        throw new \RuntimeException('Cannot capture the PHP file lookup settings.');
+    }
+
+    $directory = fileProviderDirectory();
+    $other = fileProviderDirectory();
+    try {
+        file_put_contents($directory . '/settings.php', '<?php return ["mode" => "local"];');
+        file_put_contents($other . '/settings.php', '<?php return ["mode" => "other"];');
+        if (!chdir($directory) || set_include_path($other) === false) {
+            throw new \RuntimeException('Cannot prepare the PHP file lookup settings.');
+        }
+
+        expect(iterator_to_array((new FileProvider('*.php'))(), false))->toBe([['mode' => 'local']]);
+    } finally {
+        set_include_path($includePath);
+        chdir($cwd);
+        removeFileProviderDirectory($other);
         removeFileProviderDirectory($directory);
     }
 });

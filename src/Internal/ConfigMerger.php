@@ -241,13 +241,19 @@ final class ConfigMerger
      */
     private static function mergeInvokables(array $base, array $override): array
     {
+        $nextFree = 0;
         foreach ($override as $key => $value) {
-            if (is_int($key)) {
+            if (is_string($key)) {
+                $base[$key] = $value;
+            } elseif (!array_key_exists(PHP_INT_MAX, $base)) {
                 $base[] = $value;
-                continue;
+            } else {
+                // PHP cannot auto-increment past the largest integer key.
+                while (array_key_exists($nextFree, $base)) {
+                    ++$nextFree;
+                }
+                $base[$nextFree++] = $value;
             }
-
-            $base[$key] = $value;
         }
 
         return $base;

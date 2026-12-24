@@ -145,6 +145,20 @@ it('limits descriptor chains without rejecting the supported boundary', function
         );
 });
 
+it('counts references to other keys toward the descriptor depth limit', function (): void {
+    $values = [0 => 'resolved'];
+    for ($index = 1; $index <= 65; ++$index) {
+        $values[$index] = new ConfigEntry($index - 1);
+    }
+    $values['indirect'] = new LazyValue(static fn(): ConfigEntry => new ConfigEntry(63));
+    $config = new Config($values, new Environment([]));
+
+    expect($config->get(64))->toBe('resolved')
+        ->and(fn() => $config->get(65))->toThrow(ConfigResolutionException::class, 'maximum depth of 64')
+        ->and(fn() => $config->get('indirect'))->toThrow(ConfigResolutionException::class, 'maximum depth of 64')
+        ->and($config->get(64))->toBe('resolved');
+});
+
 it('enforces the array resolution depth boundary without rejecting the deepest allowed value', function (): void {
     $value = 'leaf';
     for ($depth = 0; $depth < 64; ++$depth) {

@@ -38,7 +38,7 @@ test('mutation bootstrap applies function substitutions before Composer can load
                 '--filter=creates helper value objects including runtime environment references',
                 '--colors=never',
                 '--compact',
-                '--do-not-cache-result',
+                '--do-not-record-test-run-history',
             ];
             $original = new Process($command, $packageDirectory, [
                 'PEST_MUTATION_TESTING' => $functions,

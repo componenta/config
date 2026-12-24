@@ -213,6 +213,30 @@ it('appends ordered dependency pipelines while replacing keyed invokables', func
     ]);
 });
 
+it('appends numeric invokables in provider order after the maximum integer key', function (): void {
+    $sections = (new ConfigFactory())->create(
+        new Environment([]),
+        static fn(): array => [
+            ConfigKey::DEPENDENCIES => [
+                ConfigKey::INVOKABLES => [1 => 'First', PHP_INT_MAX => 'Second', 'service' => 'Original'],
+            ],
+        ],
+        static fn(): array => [
+            ConfigKey::DEPENDENCIES => [
+                ConfigKey::INVOKABLES => ['Third', 'service' => 'Updated', 'Fourth'],
+            ],
+        ],
+    )->dependencies->sections;
+
+    expect($sections[ConfigKey::INVOKABLES])->toBe([
+        1 => 'First',
+        PHP_INT_MAX => 'Second',
+        'service' => 'Updated',
+        0 => 'Third',
+        2 => 'Fourth',
+    ]);
+});
+
 it('keeps later dependency definitions after an explicitly empty dependency contribution', function (): void {
     $sections = (new ConfigFactory())->create(
         new Environment([]),

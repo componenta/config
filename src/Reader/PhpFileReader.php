@@ -25,9 +25,10 @@ final class PhpFileReader implements FileReaderInterface
         }
 
         try {
+            // Pin local paths before include searches include_path. Stream URLs may have no realpath.
             $data = (new ReflectionFunction(
                 static fn(): mixed => include func_get_arg(0),
-            ))->invoke($file);
+            ))->invoke(realpath($file) ?: $file);
         } catch (Throwable $e) {
             throw new ConfigException(
                 sprintf('Failed to load PHP configuration file "%s": %s', $file, $e->getMessage()),

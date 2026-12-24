@@ -27,11 +27,11 @@ Those responsibilities belong to the DI and application packages.
 composer require componenta/config
 ```
 
-Requirements:
+The package requires PHP 8.4 or newer and the following dependencies.
 
-- PHP 8.4 or newer;
-- `componenta/arrayable` for the shared array conversion contract;
-- `psr/container` for `ContainerValue` and the container helper.
+- `componenta/arrayable` for the shared array conversion contract
+- `componenta/default-value` for the `DefaultValue::None` marker
+- `psr/container` for `ContainerValue` and the container helper
 
 ## Core concepts
 
@@ -142,7 +142,8 @@ flag disables the corresponding default registrations.
 
 - `factories`, `aliases`, `services`, and `parameter_resolvers` merge by
   key; the later entry replaces the earlier entry atomically;
-- numeric `invokables` append, while keyed invokables replace the same key;
+- numeric `invokables` append in provider order, using free nonnegative keys
+  when `PHP_INT_MAX` is occupied. Named entries replace the same key.
 - delegator pipelines, attribute definitions, and attribute capabilities append
   in provider order;
 - the last explicitly supplied replacement flag wins.
@@ -233,7 +234,14 @@ recursively. Cycles fail with
 `LazyValue` stores one successful result per `Config` or `ContainerValue`
 context. A failed resolution allows a retry. Re-entering the same descriptor in
 the same context and Fiber is a cycle. Another Fiber may resolve concurrently.
-The first successful completion becomes the cached value.
+The first successful completion becomes the cached value. An active callback
+still cannot re-enter the same descriptor through another key.
+
+A read can follow up to 64 levels of arrays and descriptors. Following a
+`ConfigEntry` continues the current depth count, including when it uses its
+default. Exceeding the limit raises `ConfigResolutionException`. Cycle detection
+treats `7`, `'7'` and `path('7')` as the same top-level key. A literal
+`'app.name'` and the nested path `path('app.name')` remain distinct.
 
 A `Config` clone tracks active lookups independently. A `LazyValue` clone
 inherits completed results and caches later resolutions independently.
@@ -270,7 +278,8 @@ process environment < $_SERVER < $_ENV
 ## File providers and readers
 
 `FileProvider` supports PHP and JSON and returns one contribution per matched
-file in lexical path order. It does not merge files itself:
+file in lexical path order. Overlapping brace alternatives contribute the
+same path only once per provider invocation. The factory merges the results.
 
 ```php
 $provider = new FileProvider(__DIR__ . '/config/*.{php,json}');
@@ -281,6 +290,8 @@ foreach ($provider() as $contribution) {
 ```
 
 PHP files are included in an isolated static scope and must return an array.
+Relative local paths resolve from the working directory even when a file
+with the same name exists on PHP's `include_path`.
 JSON must contain an object or array at the root; integers outside the platform
 range are preserved as strings. Implement `FileReaderInterface` to add another
 format.
@@ -331,9 +342,10 @@ object if it is already lazy. A stored `null` or a different class raises
 `InvalidContainerValueException` at that point. After a successful lookup,
 the proxy reuses that service. The proxy has its own object identity (`===`).
 
-Migrate typed calls from `get($id, Foo::class)` to `service($id, Foo::class)`
-and from `find($id, type: Foo::class)` to `findService($id, Foo::class)`.
+Use `get($id)` and `find($id, $default)` for values. For typed services,
+use `service($id, Foo::class)` or `findService($id, Foo::class)`.
 Omit the type when the ID is already the expected class or interface.
+The shared marker for an omitted default is `Componenta\Stdlib\DefaultValue::None`.
 
 ## Errors
 

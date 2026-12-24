@@ -10,6 +10,7 @@ use Componenta\Config\Environment;
 use Componenta\Config\Exception\ConfigResolutionException;
 use Componenta\Config\LazyValue;
 use PHPUnit\Framework\Assert;
+use ReflectionClass;
 use stdClass;
 
 it('keeps referenced settings consistent with a cached derived value', function (): void {
@@ -139,6 +140,19 @@ it('preserves the serialization boundary after reading an explicit null', functi
     expect($config->get('mode', 'fallback'))->toBeNull()
         ->and(fn() => serialize($config))->toThrow(\Exception::class, "Serialization of 'WeakMap' is not allowed")
         ->and(serialize(clone $config))->toBe($snapshot);
+});
+
+it('preserves the serialization boundary when the first path fails to initialize', function (): void {
+    $config = new Config(['app' => ['mode' => 'prod']], new Environment([]));
+    $snapshot = serialize($config);
+    $path = (new ReflectionClass(ConfigPath::class))->newLazyGhost(static function (ConfigPath $path): void {
+        throw new \RuntimeException('Path initialization failed.');
+    });
+
+    expect(fn() => $config->get($path))->toThrow(\RuntimeException::class, 'Path initialization failed.')
+        ->and(fn() => serialize($config))->toThrow(\Exception::class, "Serialization of 'WeakMap' is not allowed")
+        ->and(serialize(clone $config))->toBe($snapshot)
+        ->and($config->get(new ConfigPath('app.mode')))->toBe('prod');
 });
 
 it('restores application values and the shared environment from a native snapshot', function (): void {

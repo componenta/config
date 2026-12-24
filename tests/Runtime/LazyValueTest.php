@@ -41,6 +41,25 @@ it('allows concurrent resolution in another Fiber without reporting a cycle', fu
         ->and($calls)->toBe(2);
 });
 
+it('rejects re-entry in a suspended Fiber even after another execution fills the cache', function (): void {
+    $lazy = new LazyValue(static function (Config $config): string {
+        if (Fiber::getCurrent() === null) {
+            return 'ready';
+        }
+
+        Fiber::suspend('waiting');
+
+        return $config->string('alias');
+    });
+    $config = new Config(['value' => $lazy, 'alias' => $lazy], new Environment([]));
+    $reader = new Fiber(static fn(): string => $config->string('value'));
+
+    expect($reader->start())->toBe('waiting')
+        ->and($config->string('value'))->toBe('ready')
+        ->and(fn() => $reader->resume())->toThrow(ConfigResolutionException::class, 'LazyValue')
+        ->and($config->string('alias'))->toBe('ready');
+});
+
 it('does not cache exceptions and permits a later retry', function (): void {
     $calls = 0;
     $expected = new RuntimeException('transient failure');
