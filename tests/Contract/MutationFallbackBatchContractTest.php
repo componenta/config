@@ -32,8 +32,11 @@ test('fallback batches execute real workers concurrently and reuse each recorded
             . '$mark=$directory."/".basename($file).".started";file_put_contents($mark,"x",FILE_APPEND);'
             . '$deadline=microtime(true)+5;while(count(glob($directory."/*.started"))<2){'
             . 'if(microtime(true)>$deadline){fwrite(STDERR,"Workers did not overlap");exit(79);}usleep(10000);}'
-            . 'exit((require $file)===42?0:1);';
-        $fallback = new MutationFallback([PHP_BINARY, '-r', $script, $directory], __DIR__);
+            . '$status = (require $file) === 42 ? 0 : 1;'
+            . 'require $argv[2]; Componenta\\Config\\Tests\\Support\\MutationFallback::recordCompletedRun(1, $status); exit($status);';
+        $fallback = new MutationFallback([
+            PHP_BINARY, '-r', $script, $directory, dirname(__DIR__, 2) . '/vendor/autoload.php',
+        ], __DIR__);
         $fallback->prime($tests, 2);
         foreach ($tests as $test) {
             $fallback->notify(new Uncovered($test));

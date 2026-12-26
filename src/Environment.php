@@ -166,7 +166,10 @@ final readonly class Environment implements \Countable, \IteratorAggregate, Arra
         return array_keys($this->data);
     }
 
-    /** @return array<string, mixed> */
+    /**
+     * Stripping the prefix can produce integer keys through PHP's array key conversion.
+     * @return ($removePrefix is true ? array<int|string, mixed> : array<string, mixed>)
+     */
     public function prefix(string $prefix, bool $removePrefix = false): array
     {
         $result = [];

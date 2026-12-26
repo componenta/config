@@ -13,6 +13,8 @@ use Symfony\Component\Process\Process;
 
 final class MutationFallback implements UncoveredSubscriber
 {
+    private const string WORKER_TOKEN = 'COMPONENTA_CONFIG_FALLBACK_TOKEN';
+
     /** @var array<string,MutationTestResult> */
     private array $primed = [];
     /** @param list<string> $command */
@@ -25,16 +27,13 @@ final class MutationFallback implements UncoveredSubscriber
 
     public function verifyControl(): void
     {
-        $process = new Process($this->command, $this->directory, [
-            'PEST_MUTATION_TESTING' => false,
-            'PEST_MUTATION_FILE' => false,
-            'XDEBUG_MODE' => 'off',
-        ], timeout: $this->timeout);
+        [$process, $token] = $this->process(null);
         $process->run();
         $this->report('control', $process);
         if (!$process->isSuccessful()) {
             throw new \RuntimeException('Unmodified mutation worker failed: ' . $process->getOutput() . $process->getErrorOutput());
         }
+        $this->requireCompletedRun($process, $token);
     }
 
     /** @param list<MutationTest> $tests */
@@ -44,12 +43,12 @@ final class MutationFallback implements UncoveredSubscriber
             $running = [];
             try {
                 foreach ($batch as $test) {
-                    $process = $this->process($test);
+                    [$process, $token] = $this->process($test);
                     $process->start();
-                    $running[] = [$test, $process];
+                    $running[] = [$test, $process, $token];
                 }
-                foreach ($running as [$test, $process]) {
-                    $this->primed[$test->getId()] = $this->finish($test, $process);
+                foreach ($running as [$test, $process, $token]) {
+                    $this->primed[$test->getId()] = $this->finish($test, $process, $token);
                 }
             } finally {
                 foreach ($running as [$_test, $process]) {
@@ -68,30 +67,72 @@ final class MutationFallback implements UncoveredSubscriber
             $event->test->updateResult($cached);
             return;
         }
-        $process = $this->process($event->test);
+        [$process, $token] = $this->process($event->test);
         $process->start();
-        $event->test->updateResult($this->finish($event->test, $process));
+        $event->test->updateResult($this->finish($event->test, $process, $token));
     }
 
-    private function process(MutationTest $test): Process
+    public static function requireInstalledReplacement(): void
     {
-        return new Process($this->command, $this->directory, [
-            'PEST_MUTATION_TESTING' => $test->mutation->file->getRealPath(),
-            'PEST_MUTATION_FILE' => $test->mutation->modifiedSourcePath,
-            'XDEBUG_MODE' => 'off',
-        ], timeout: $this->timeout);
+        $source = getenv('PEST_MUTATION_TESTING');
+        if ($source === false || getenv(self::WORKER_TOKEN) === false) {
+            return;
+        }
+        $replacement = getenv('PEST_MUTATION_FILE');
+        $installed = hash_file('xxh3', $source);
+        if ($replacement === false || $installed === false || $installed !== hash_file('xxh3', $replacement)) {
+            throw new \RuntimeException('Mutation fallback did not install the requested replacement.');
+        }
     }
 
-    private function finish(MutationTest $test, Process $process): MutationTestResult
+    public static function recordCompletedRun(int $tests, int $exitCode): void
+    {
+        $token = getenv(self::WORKER_TOKEN);
+        if ($tests > 0 && $token !== false) {
+            $receipt = self::receipt($token, $exitCode);
+            if (fwrite(STDERR, $receipt) !== strlen($receipt)) {
+                throw new \RuntimeException('Cannot record completed mutation tests.');
+            }
+        }
+    }
+
+    /** @return array{Process,string} */
+    private function process(?MutationTest $test): array
+    {
+        $token = bin2hex(random_bytes(16));
+        $process = new Process($this->command, $this->directory, [
+            'PEST_MUTATION_TESTING' => $test === null ? false : $test->mutation->file->getRealPath(),
+            'PEST_MUTATION_FILE' => $test === null ? false : $test->mutation->modifiedSourcePath,
+            'XDEBUG_MODE' => 'off',
+            self::WORKER_TOKEN => $token,
+        ], timeout: $this->timeout);
+        return [$process, $token];
+    }
+
+    private function finish(MutationTest $test, Process $process, string $token): MutationTestResult
     {
         try {
             $process->wait();
-            $result = $process->isSuccessful() ? MutationTestResult::Untested : MutationTestResult::Tested;
         } catch (ProcessTimedOutException) {
-            $result = MutationTestResult::Timeout;
+            $this->report($test->getId(), $process);
+            return MutationTestResult::Timeout;
         }
         $this->report($test->getId(), $process);
-        return $result;
+        $this->requireCompletedRun($process, $token);
+        return $process->isSuccessful() ? MutationTestResult::Untested : MutationTestResult::Tested;
+    }
+
+    private function requireCompletedRun(Process $process, string $token): void
+    {
+        $exitCode = $process->getExitCode();
+        if (!in_array($exitCode, [0, 1, 2], true) || !str_contains($process->getErrorOutput(), self::receipt($token, $exitCode))) {
+            throw new \RuntimeException('Mutation fallback did not complete a test run: ' . $process->getOutput() . $process->getErrorOutput());
+        }
+    }
+
+    private static function receipt(string $token, int $exitCode): string
+    {
+        return "\nConfig mutation result: $token:$exitCode\n";
     }
 
     private function report(string $name, Process $process): void

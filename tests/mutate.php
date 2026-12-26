@@ -2,10 +2,12 @@
 
 declare(strict_types=1);
 
+use Componenta\Config\Tests\Support\MutationFallback;
 use Pest\Kernel;
 use Pest\Mutate\Support\StreamWrapper;
 use Pest\Panic;
 use Pest\TestSuite;
+use PHPUnit\TestRunner\TestResult\Facade as TestResultFacade;
 use Symfony\Component\Console\Input\ArgvInput;
 use Symfony\Component\Console\Output\ConsoleOutput;
 
@@ -104,7 +106,9 @@ try {
             static fn(string $argument): bool => $argument !== '--processes' && !str_starts_with($argument, '--processes='),
         ));
     }
-    exit($kernel->handle($arguments, $arguments));
+    $status = $kernel->handle($arguments, $arguments);
+    MutationFallback::recordCompletedRun(TestResultFacade::result()->numberOfTestsRun(), $status);
+    exit($status);
 } catch (Throwable $error) {
     Panic::with($error);
 }

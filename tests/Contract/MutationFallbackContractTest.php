@@ -14,7 +14,7 @@ use Symfony\Component\Finder\SplFileInfo;
 
 test('uncovered mutations receive the outcome of a real fallback process', function (
     int $replacementValue,
-    MutationTestResult $expected,
+    ?MutationTestResult $expected,
 ): void {
     $mutationActive = getenv('PEST_MUTATION_TESTING') !== false;
     if ($mutationActive) {
@@ -41,8 +41,20 @@ test('uncovered mutations receive the outcome of a real fallback process', funct
         $test->updateResult(MutationTestResult::Uncovered);
         $script = '$original = getenv("PEST_MUTATION_TESTING");'
             . 'if ($original !== $argv[1]) { throw new RuntimeException("Wrong original file"); }'
-            . 'exit((require getenv("PEST_MUTATION_FILE")) === 42 ? 0 : 1);';
-        $fallback = new MutationFallback([PHP_BINARY, '-r', $script, $source], __DIR__);
+            . 'if ($argv[2] === "failed") { fwrite(STDERR, "Fixture initialization failed"); exit(1); }'
+            . '$status = (require getenv("PEST_MUTATION_FILE")) === 42 ? 0 : 1;'
+            . 'require $argv[3]; Componenta\\Config\\Tests\\Support\\MutationFallback::recordCompletedRun(1, $status); exit($status);';
+        $fallback = new MutationFallback([
+            PHP_BINARY, '-r', $script, $source, $expected === null ? 'failed' : 'ready',
+            dirname(__DIR__, 2) . '/vendor/autoload.php',
+        ], __DIR__);
+
+        if ($expected === null) {
+            expect(fn() => $fallback->notify(new Uncovered($test)))
+                ->toThrow(\RuntimeException::class, 'Fixture initialization failed');
+            expect($test->result())->toBe(MutationTestResult::Uncovered);
+            return;
+        }
 
         $fallback->notify(new Uncovered($test));
 
@@ -57,6 +69,7 @@ test('uncovered mutations receive the outcome of a real fallback process', funct
 })->with([
     'behavior changed' => [41, MutationTestResult::Tested],
     'behavior preserved' => [42, MutationTestResult::Untested],
+    'worker exits before executing a test' => [42, null],
 ]);
 
 test('a failing unmodified worker prevents mutation scores from being accepted', function (): void {

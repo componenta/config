@@ -208,6 +208,22 @@ it('supports explicit subtree replacement and key removal', function (): void {
     ]);
 });
 
+it('appends at consecutive keys after map removal leaves a list', function (bool $empty): void {
+    $initial = $empty ? [2 => 'obsolete'] : ['first', 'second', 'obsolete'];
+
+    $config = (new ConfigFactory())->create(
+        new Environment([]),
+        static fn(): array => ['items' => $initial + ['metadata' => true]],
+        static fn(): array => ['items' => [2 => ConfigOverride::remove(), 'metadata' => ConfigOverride::remove()]],
+        static fn(): array => ['items' => ['third']],
+        static fn(): array => ['items' => ['fourth']],
+    )->config;
+
+    expect($config->toArray())->toBe([
+        'items' => $empty ? ['third', 'fourth'] : ['first', 'second', 'third', 'fourth'],
+    ]);
+})->with(['surviving values' => false, 'all values removed' => true]);
+
 it('rejects override markers inside append-only lists', function (): void {
     expect(fn() => (new ConfigFactory())->create(
         new Environment([]),

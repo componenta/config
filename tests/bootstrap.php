@@ -34,6 +34,9 @@ if (!$usingLocalAutoload) {
     );
 }
 
+if (defined('COMPONENTA_CONFIG_MUTATION_ARGUMENTS')) {
+    \Componenta\Config\Tests\Support\MutationFallback::requireInstalledReplacement();
+}
 require_once $packageDirectory . '/src/functions.php';
 
 if (defined('COMPONENTA_CONFIG_MUTATION_ARGUMENTS')) {

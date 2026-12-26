@@ -136,7 +136,7 @@ final class ConfigMerger
                     );
                 }
 
-                $base[] = is_array($value)
+                $base[count($base)] = is_array($value)
                     ? self::mergeArray([], $value, depth: $depth + 1)
                     : $value;
             }
