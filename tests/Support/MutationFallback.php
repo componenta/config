@@ -113,9 +113,12 @@ final class MutationFallback implements UncoveredSubscriber
     {
         try {
             $process->wait();
-        } catch (ProcessTimedOutException) {
+        } catch (ProcessTimedOutException $error) {
             $this->report($test->getId(), $process);
-            return MutationTestResult::Timeout;
+            throw new \RuntimeException(
+                'Mutation fallback did not complete a test run before the timeout.',
+                previous: $error,
+            );
         }
         $this->report($test->getId(), $process);
         $this->requireCompletedRun($process, $token);

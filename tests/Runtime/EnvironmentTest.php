@@ -10,6 +10,7 @@ use Componenta\Config\Exception\ConfigException;
 use Componenta\Config\Exception\InvalidConfigArgumentException;
 use Componenta\Config\Exception\InvalidConfigValueException;
 use Componenta\Config\ValueType;
+use stdClass;
 
 it('reads an environment key as the requested value type', function (): void {
     $environment = new Environment([
@@ -114,6 +115,29 @@ it('filters values by prefix', function (): void {
     ])->and($environment->prefix('DB_', removePrefix: true))->toBe([
         'HOST' => 'localhost',
         'PORT' => '3306',
+    ]);
+});
+
+it('preserves string keys and converts canonical integer suffixes when stripping a prefix', function (): void {
+    $value = new stdClass();
+    $environment = new Environment([
+        'ITEM_0' => $value,
+        'ITEM_1' => 'one',
+        'ITEM_01' => 'zero padded',
+        'ITEM_NAME' => 'name',
+        'OTHER_0' => 'unrelated',
+    ]);
+
+    expect($environment->prefix('ITEM_'))->toBe([
+        'ITEM_0' => $value,
+        'ITEM_1' => 'one',
+        'ITEM_01' => 'zero padded',
+        'ITEM_NAME' => 'name',
+    ])->and($environment->prefix('ITEM_', removePrefix: true))->toBe([
+        0 => $value,
+        1 => 'one',
+        '01' => 'zero padded',
+        'NAME' => 'name',
     ]);
 });
 
